@@ -1,0 +1,57 @@
+# Authelia configuration
+
+theme: auto
+
+server:
+  host: 0.0.0.0
+  port: 9091
+
+log:
+  level: info
+  format: text
+
+# JWT Secret, Session Secret, and Storage Encryption Key are passed via environment variables
+# from docker-compose.yml (AUTHELIA_JWT_SECRET, AUTHELIA_SESSION_SECRET, AUTHELIA_STORAGE_ENCRYPTION_KEY)
+
+default_2fa_method: totp
+
+totp:
+  issuer: ansanuit.me
+  period: 30
+  skew: 1
+
+authentication_backend:
+  file:
+    path: /config/users.yml
+
+session:
+  name: authelia_session
+  domain: ansanuit.me
+  expiration: 3600
+  inactivity: 300
+  remember_me: 1M
+
+storage:
+  # Using SQLite for low resource consumption
+  local:
+    path: /config/db.sqlite3
+
+notifier:
+  # Using filesystem notifier for low resource environments (outputs emails to a file)
+  filesystem:
+    filename: /config/notification.txt
+
+access_control:
+  default_policy: two_factor
+  rules:
+    # Bypass Authelia for public APIs and status endpoints
+    - domain: "*.ansanuit.me"
+      policy: bypass
+      resources:
+        - "^/api.*"
+        - "^/status.*"
+    - domain: "ansanuit.me"
+      policy: bypass
+      resources:
+        - "^/api.*"
+        - "^/status.*"

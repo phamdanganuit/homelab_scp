@@ -1,0 +1,110 @@
+---
+# =============================================================================
+# Role: tailscale — Tasks
+# =============================================================================
+# Cài đặt và cấu hình Tailscale VPN trên Debian/Ubuntu.
+# Sử dụng official Tailscale repo + tailscale up với auth key.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# 1. Add Tailscale Repository
+# ---------------------------------------------------------------------------
+- name: Install prerequisites for Tailscale repo
+  ansible.builtin.apt:
+    name:
+      - curl
+      - gnupg
+      - apt-transport-https
+    state: present
+  tags: [tailscale, repo]
+
+- name: Add Tailscale GPG key
+  ansible.builtin.get_url:
+    url: "https://pkgs.tailscale.com/stable/{{ ansible_distribution | lower }}/{{ ansible_distribution_release }}.noarmor.gpg"
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    mode: "0644"
+  tags: [tailscale, repo]
+
+- name: Add Tailscale APT repository
+  ansible.builtin.apt_repository:
+    repo: >-
+      deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg]
+      https://pkgs.tailscale.com/stable/{{ ansible_distribution | lower }}
+      {{ ansible_distribution_release }} main
+    state: present
+    filename: tailscale
+  tags: [tailscale, repo]
+
+# ---------------------------------------------------------------------------
+# 2. Install Tailscale
+# ---------------------------------------------------------------------------
+- name: Install Tailscale package
+  ansible.builtin.apt:
+    name: "{{ tailscale_package_name }}"
+    state: present
+    update_cache: yes
+  tags: [tailscale, install]
+
+# ---------------------------------------------------------------------------
+# 3. Enable & Start tailscaled Service
+# ---------------------------------------------------------------------------
+- name: Enable and start tailscaled service
+  ansible.builtin.service:
+    name: tailscaled
+    state: started
+    enabled: yes
+  tags: [tailscale, service]
+
+# ---------------------------------------------------------------------------
+# 4. Authenticate & Join Tailnet
+# ---------------------------------------------------------------------------
+- name: Check current Tailscale status
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  failed_when: false
+  tags: [tailscale, auth]
+
+- name: Build tailscale up command
+  ansible.builtin.set_fact:
+    _tailscale_up_cmd: >-
+      tailscale up
+      --authkey={{ tailscale_auth_key }}
+      --hostname={{ tailscale_hostname }}
+      {% if tailscale_accept_routes %}--accept-routes{% endif %}
+      {% if tailscale_advertise_exit_node %}--advertise-exit-node{% endif %}
+      {% if tailscale_ssh %}--ssh{% endif %}
+      {{ tailscale_extra_args }}
+  tags: [tailscale, auth]
+
+- name: Run tailscale up to join tailnet
+  ansible.builtin.command: "{{ _tailscale_up_cmd }}"
+  when: >
+    tailscale_auth_key | length > 0 and
+    (tailscale_force_reauth or
+     tailscale_status.rc != 0 or
+     ('NeedsLogin' in (tailscale_status.stdout | default(''))))
+  changed_when: true
+  no_log: true
+  tags: [tailscale, auth]
+
+# ---------------------------------------------------------------------------
+# 5. Verify Tailscale Connection
+# ---------------------------------------------------------------------------
+- name: Verify Tailscale is connected
+  ansible.builtin.command: tailscale status
+  register: tailscale_verify
+  changed_when: false
+  failed_when: tailscale_verify.rc != 0
+  tags: [tailscale, verify]
+
+- name: Display Tailscale IP address
+  ansible.builtin.command: tailscale ip -4
+  register: tailscale_ip
+  changed_when: false
+  tags: [tailscale, verify]
+
+- name: Show Tailscale IP
+  ansible.builtin.debug:
+    msg: "Tailscale IP for {{ inventory_hostname }}: {{ tailscale_ip.stdout }}"
+  tags: [tailscale, verify]

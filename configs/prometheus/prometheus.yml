@@ -1,0 +1,143 @@
+# =============================================================================
+# Prometheus Configuration
+# =============================================================================
+# Central metrics collector running on Proxmox LXC.
+# Scrapes metrics from:
+#   - Local Proxmox host (node-exporter)
+#   - 3 VPS nodes via Tailscale (node-exporter + cAdvisor each)
+#   - Alertmanager (for self-monitoring)
+#
+# ⚠️  Replace 100.64.0.x placeholder IPs with your actual Tailscale IPs!
+#     Run `tailscale status` on each VPS to find the real IPs.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Global settings - apply to all scrape configs unless overridden
+# -----------------------------------------------------------------------------
+global:
+  # How often Prometheus scrapes targets
+  scrape_interval: 15s
+  # How often Prometheus evaluates alert rules
+  evaluation_interval: 15s
+  # Attach these labels to all metrics + alerts for identification
+  external_labels:
+    cluster: 'homelab'
+    monitor: 'proxmox-monitoring-hub'
+
+# -----------------------------------------------------------------------------
+# Alertmanager connection
+# -----------------------------------------------------------------------------
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - 'alertmanager:9093'
+
+# -----------------------------------------------------------------------------
+# Alert rule files - evaluated at evaluation_interval
+# -----------------------------------------------------------------------------
+rule_files:
+  - 'alerts/*.yml'
+
+# =============================================================================
+# Scrape Configs - Define what to monitor
+# =============================================================================
+scrape_configs:
+
+  # ---------------------------------------------------------------------------
+  # Prometheus self-monitoring
+  # ---------------------------------------------------------------------------
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          instance_name: 'prometheus'
+
+  # ---------------------------------------------------------------------------
+  # Local Proxmox host metrics (node-exporter running in compose stack)
+  # ---------------------------------------------------------------------------
+  - job_name: 'proxmox'
+    static_configs:
+      - targets: ['node-exporter:9100']
+        labels:
+          instance_name: 'proxmox-host'
+          role: 'infrastructure'
+          environment: 'production'
+
+  # ---------------------------------------------------------------------------
+  # Alertmanager self-monitoring
+  # ---------------------------------------------------------------------------
+  - job_name: 'alertmanager'
+    static_configs:
+      - targets: ['alertmanager:9093']
+        labels:
+          instance_name: 'alertmanager'
+
+  # ---------------------------------------------------------------------------
+  # VPS Core - Main backend, frontend, database
+  # ---------------------------------------------------------------------------
+  # ⚠️  Replace 100.64.0.1 with the actual Tailscale IP of vps-core
+  #     Run on vps-core: tailscale ip -4
+  - job_name: 'vps-core-node'
+    static_configs:
+      - targets: ['100.64.0.1:9100']
+        labels:
+          vps_name: 'vps-core'
+          role: 'production'
+          services: 'be-fe-db'
+          instance_name: 'vps-core-node'
+
+  - job_name: 'vps-core-containers'
+    static_configs:
+      - targets: ['100.64.0.1:8080']
+        labels:
+          vps_name: 'vps-core'
+          role: 'production'
+          services: 'be-fe-db'
+          instance_name: 'vps-core-cadvisor'
+
+  # ---------------------------------------------------------------------------
+  # VPS Services - Microservices
+  # ---------------------------------------------------------------------------
+  # ⚠️  Replace 100.64.0.2 with the actual Tailscale IP of vps-services
+  #     Run on vps-services: tailscale ip -4
+  - job_name: 'vps-services-node'
+    static_configs:
+      - targets: ['100.64.0.2:9100']
+        labels:
+          vps_name: 'vps-services'
+          role: 'production'
+          services: 'microservices'
+          instance_name: 'vps-services-node'
+
+  - job_name: 'vps-services-containers'
+    static_configs:
+      - targets: ['100.64.0.2:8080']
+        labels:
+          vps_name: 'vps-services'
+          role: 'production'
+          services: 'microservices'
+          instance_name: 'vps-services-cadvisor'
+
+  # ---------------------------------------------------------------------------
+  # VPS Staging - Staging environment
+  # ---------------------------------------------------------------------------
+  # ⚠️  Replace 100.64.0.3 with the actual Tailscale IP of vps-staging
+  #     Run on vps-staging: tailscale ip -4
+  - job_name: 'vps-staging-node'
+    static_configs:
+      - targets: ['100.64.0.3:9100']
+        labels:
+          vps_name: 'vps-staging'
+          role: 'staging'
+          services: 'staging-apps'
+          instance_name: 'vps-staging-node'
+
+  - job_name: 'vps-staging-containers'
+    static_configs:
+      - targets: ['100.64.0.3:8080']
+        labels:
+          vps_name: 'vps-staging'
+          role: 'staging'
+          services: 'staging-apps'
+          instance_name: 'vps-staging-cadvisor'

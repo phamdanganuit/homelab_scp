@@ -1,0 +1,31 @@
+version: '3.8'
+
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:1.23.13
+    container_name: uptime-kuma
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+    networks:
+      - proxy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    labels:
+      # Enable Traefik for this container
+      - "traefik.enable=true"
+      # Route traffic matching the domain to this service
+      - "traefik.http.routers.uptime-kuma.rule=Host(`${DOMAIN}`)"
+      # Use the HTTPS entrypoint
+      - "traefik.http.routers.uptime-kuma.entrypoints=websecure"
+      # Use the Let's Encrypt certificate resolver
+      - "traefik.http.routers.uptime-kuma.tls.certresolver=letsencrypt"
+      # Uptime Kuma listens on port 3001 internally
+      - "traefik.http.services.uptime-kuma.loadbalancer.server.port=3001"
+      # Note: No Authelia middleware applied here to keep the status page public
+
+networks:
+  proxy:
+    external: true

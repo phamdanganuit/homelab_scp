@@ -1,0 +1,16 @@
+---
+# =============================================================================
+# Role: monitoring-agent — Handlers
+# =============================================================================
+
+- name: Restart monitoring stack
+  ansible.builtin.command: docker compose up -d --force-recreate
+  args:
+    chdir: "{{ monitoring_dir }}"
+  become_user: "{{ monitoring_owner }}"
+
+- name: Restart promtail
+  ansible.builtin.command: docker compose restart promtail
+  args:
+    chdir: "{{ monitoring_dir }}"
+  become_user: "{{ monitoring_owner }}"

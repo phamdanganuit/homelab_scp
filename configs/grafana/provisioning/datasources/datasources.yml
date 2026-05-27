@@ -1,0 +1,48 @@
+# =============================================================================
+# Grafana Datasource Provisioning
+# =============================================================================
+# Auto-configures datasources on Grafana startup. No manual setup needed.
+# Uses Docker Compose service names for internal networking.
+#
+# Datasources:
+#   - Prometheus: Metrics (default datasource for dashboards)
+#   - Loki:       Logs
+# =============================================================================
+
+apiVersion: 1
+
+# Set to true to allow updates to existing datasources via provisioning
+# Set to false to prevent overwriting manual changes made in Grafana UI
+deleteDatasources: []
+
+datasources:
+  # ---------------------------------------------------------------------------
+  # Prometheus - Metrics
+  # ---------------------------------------------------------------------------
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    # Set as the default datasource for new panels
+    isDefault: true
+    editable: false
+    jsonData:
+      # Match the scrape interval configured in prometheus.yml
+      timeInterval: '15s'
+      # Enable query suggestions in Grafana explore
+      exemplarTraceIdDestinations: []
+    version: 1
+
+  # ---------------------------------------------------------------------------
+  # Loki - Logs
+  # ---------------------------------------------------------------------------
+  - name: Loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    isDefault: false
+    editable: false
+    jsonData:
+      # Max number of log lines returned per query
+      maxLines: 1000
+    version: 1

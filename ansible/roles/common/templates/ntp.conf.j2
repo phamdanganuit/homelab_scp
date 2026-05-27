@@ -1,0 +1,40 @@
+# =============================================================================
+# /etc/ntp.conf — NTP Configuration
+# =============================================================================
+# Managed by Ansible — DO NOT EDIT MANUALLY
+# Role: common | Template: ntp.conf.j2
+# =============================================================================
+
+# Drift file to remember frequency offset
+driftfile /var/lib/ntp/ntp.drift
+
+# Leap seconds file
+leapfile /usr/share/zoneinfo/leap-seconds.list
+
+# Statistics logging
+statsdir /var/log/ntpstats/
+statistics loopstats peerstats clockstats
+filegen loopstats file loopstats type day enable
+filegen peerstats file peerstats type day enable
+filegen clockstats file clockstats type day enable
+
+# ---------------------------------------------------------------------------
+# NTP Servers
+# ---------------------------------------------------------------------------
+{% for server in common_ntp_servers %}
+server {{ server }} iburst
+{% endfor %}
+
+# ---------------------------------------------------------------------------
+# Access Control
+# ---------------------------------------------------------------------------
+# By default, exchange time with everybody, but don't allow configuration
+restrict -4 default kod notrap nomodify nopeer noquery limited
+restrict -6 default kod notrap nomodify nopeer noquery limited
+
+# Local users may interrogate the ntp server more closely
+restrict 127.0.0.1
+restrict ::1
+
+# Needed for adding pool entries
+restrict source notrap nomodify noquery

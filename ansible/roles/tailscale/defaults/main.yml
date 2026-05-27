@@ -1,0 +1,44 @@
+---
+# =============================================================================
+# Role: tailscale — Default Variables
+# =============================================================================
+# Cấu hình Tailscale VPN mesh network.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Tailscale Auth Key
+# -----------------------------------------------------------------------------
+# Auth key để tự động join node vào tailnet. Nên đặt trong vault hoặc
+# truyền qua --extra-vars khi chạy playbook.
+# Generate key tại: https://login.tailscale.com/admin/settings/keys
+tailscale_auth_key: ""
+
+# -----------------------------------------------------------------------------
+# Tailscale Up Arguments
+# -----------------------------------------------------------------------------
+# Các tham số bổ sung khi chạy 'tailscale up'
+# Ví dụ: "--advertise-exit-node" hoặc "--accept-routes"
+tailscale_extra_args: ""
+
+# Tự động accept routes từ các node khác
+tailscale_accept_routes: false
+
+# Advertise node này là exit node
+tailscale_advertise_exit_node: false
+
+# Hostname sử dụng trên Tailscale (mặc định = inventory_hostname)
+tailscale_hostname: "{{ inventory_hostname }}"
+
+# -----------------------------------------------------------------------------
+# Tailscale State
+# -----------------------------------------------------------------------------
+# Force re-authentication (dùng khi cần rotate key)
+tailscale_force_reauth: false
+
+# Enable Tailscale SSH (cho phép SSH qua Tailscale không cần key)
+tailscale_ssh: false
+
+# -----------------------------------------------------------------------------
+# Package
+# -----------------------------------------------------------------------------
+tailscale_package_name: tailscale

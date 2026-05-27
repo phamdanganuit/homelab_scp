@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  vaultwarden:
+    image: vaultwarden/server:latest
+    container_name: vaultwarden
+    restart: unless-stopped
+    # Use .env file for secrets and configuration
+    env_file:
+      - .env
+    # Persist Vaultwarden data
+    volumes:
+      - ./vw-data:/data
+    # Connect to the external proxy network for Traefik routing
+    networks:
+      - proxy
+    # Resource limits optimized for Proxmox LXC (low resources)
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    # Traefik labels for routing and SSL
+    labels:
+      - "traefik.enable=true"
+      # Route traffic for vault.ansanuit.me to this container
+      - "traefik.http.routers.vaultwarden.rule=Host(`vault.ansanuit.me`)"
+      - "traefik.http.routers.vaultwarden.entrypoints=websecure"
+      - "traefik.http.routers.vaultwarden.tls=true"
+      - "traefik.http.routers.vaultwarden.tls.certresolver=letsencrypt"
+      # Vaultwarden internal port
+      - "traefik.http.services.vaultwarden.loadbalancer.server.port=80"
+      # NOTE: Authelia middleware is INTENTIONALLY OMITTED here because Vaultwarden has its own secure authentication mechanism.
+
+networks:
+  proxy:
+    external: true

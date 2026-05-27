@@ -1,0 +1,25 @@
+services:
+  crowdsec:
+    image: crowdsecurity/crowdsec:latest
+    container_name: crowdsec
+    restart: unless-stopped
+    environment:
+      # Pre-install collections for Traefik, Linux OS, and SSHd
+      - COLLECTIONS=crowdsecurity/traefik crowdsecurity/linux crowdsecurity/sshd
+    volumes:
+      # Persist configuration and database
+      - ./config:/etc/crowdsec
+      - ./data:/var/lib/crowdsec/data
+      # Read logs from Traefik and host SSH
+      - ../traefik/logs:/var/log/traefik:ro
+      - /var/log/auth.log:/var/log/auth.log:ro
+    networks:
+      - proxy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+networks:
+  proxy:
+    external: true

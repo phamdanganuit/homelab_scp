@@ -1,0 +1,344 @@
+# =============================================================================
+# VPS Health Alert Rules
+# =============================================================================
+# Các rule cảnh báo cho tất cả VPS nodes trong homelab.
+# Annotations sử dụng tiếng Việt + emoji để dễ đọc trên Telegram/Discord.
+#
+# Severity levels:
+#   - critical: Cần xử lý ngay lập tức (repeat 30 phút)
+#   - warning:  Cần theo dõi (repeat 4 giờ)
+#   - info:     Thông tin tham khảo
+# =============================================================================
+
+groups:
+  # ===========================================================================
+  # Node Health - Giám sát tài nguyên hệ thống (CPU, RAM, Disk, Network)
+  # ===========================================================================
+  - name: node-health
+    rules:
+      # -----------------------------------------------------------------------
+      # CPU
+      # -----------------------------------------------------------------------
+      - alert: HighCPU
+        expr: |
+          (
+            1 - avg by (instance, vps_name) (
+              rate(node_cpu_seconds_total{mode="idle"}[5m])
+            )
+          ) * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+          category: resource
+        annotations:
+          summary: "🔥 CPU cao trên {{ $labels.vps_name | default $labels.instance }}"
+          description: |
+            ⚠️ CPU usage đang ở mức {{ printf "%.1f" $value }}% (ngưỡng: 90%)
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            ⏱️ Đã duy trì trên 90% trong 5 phút.
+            👉 Kiểm tra process nào đang chiếm CPU bằng `htop` hoặc `top`.
+          runbook_url: "https://wiki.ansanuit.me/runbooks/high-cpu"
+
+      # -----------------------------------------------------------------------
+      # Memory
+      # -----------------------------------------------------------------------
+      - alert: HighMemory
+        expr: |
+          (
+            1 - (
+              node_memory_MemAvailable_bytes
+              / node_memory_MemTotal_bytes
+            )
+          ) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          category: resource
+        annotations:
+          summary: "🧠 RAM cao trên {{ $labels.vps_name | default $labels.instance }}"
+          description: |
+            ⚠️ Memory usage đang ở mức {{ printf "%.1f" $value }}% (ngưỡng: 85%)
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            💾 RAM Available: {{ with printf "node_memory_MemAvailable_bytes{instance='%s'}" $labels.instance | query }}{{ . | first | value | humanize1024 }}B{{ end }}
+            👉 Kiểm tra memory leak hoặc cân nhắc tăng RAM.
+          runbook_url: "https://wiki.ansanuit.me/runbooks/high-memory"
+
+      - alert: CriticalMemory
+        expr: |
+          (
+            1 - (
+              node_memory_MemAvailable_bytes
+              / node_memory_MemTotal_bytes
+            )
+          ) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+          category: resource
+        annotations:
+          summary: "🚨 RAM CỰC KỲ CAO trên {{ $labels.vps_name | default $labels.instance }}"
+          description: |
+            🔴 CRITICAL! Memory usage đang ở mức {{ printf "%.1f" $value }}% (ngưỡng: 95%)
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            ⚡ Hệ thống có thể bắt đầu OOM Kill các process!
+            👉 Hành động ngay: kiểm tra và restart service chiếm nhiều RAM nhất.
+          runbook_url: "https://wiki.ansanuit.me/runbooks/critical-memory"
+
+      # -----------------------------------------------------------------------
+      # Disk Space
+      # -----------------------------------------------------------------------
+      - alert: DiskSpaceLow
+        expr: |
+          (
+            node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"}
+            / node_filesystem_size_bytes{mountpoint="/",fstype!="tmpfs"}
+          ) * 100 < 20
+        for: 10m
+        labels:
+          severity: warning
+          category: storage
+        annotations:
+          summary: "💾 Disk sắp đầy trên {{ $labels.vps_name | default $labels.instance }}"
+          description: |
+            ⚠️ Disk space còn lại: {{ printf "%.1f" $value }}% (ngưỡng: <20%)
+            📍 Instance: {{ $labels.instance }}
+            📁 Mountpoint: {{ $labels.mountpoint }}
+            👉 Dọn dẹp Docker images/logs cũ: `docker system prune -a`
+          runbook_url: "https://wiki.ansanuit.me/runbooks/disk-space-low"
+
+      - alert: DiskSpaceCritical
+        expr: |
+          (
+            node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"}
+            / node_filesystem_size_bytes{mountpoint="/",fstype!="tmpfs"}
+          ) * 100 < 10
+        for: 5m
+        labels:
+          severity: critical
+          category: storage
+        annotations:
+          summary: "🚨 Disk GẦN ĐẦY trên {{ $labels.vps_name | default $labels.instance }}"
+          description: |
+            🔴 CRITICAL! Disk space chỉ còn {{ printf "%.1f" $value }}% (ngưỡng: <10%)
+            📍 Instance: {{ $labels.instance }}
+            📁 Mountpoint: {{ $labels.mountpoint }}
+            ⚡ Hệ thống có thể ngừng ghi log/data bất cứ lúc nào!
+            👉 Hành động ngay: xoá file lớn, dọn Docker, mở rộng disk.
+          runbook_url: "https://wiki.ansanuit.me/runbooks/disk-space-critical"
+
+      # -----------------------------------------------------------------------
+      # VPS Down (unreachable)
+      # -----------------------------------------------------------------------
+      - alert: VPSDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          category: availability
+        annotations:
+          summary: "💀 VPS KHÔNG THỂ KẾT NỐI: {{ $labels.vps_name | default $labels.instance }}"
+          description: |
+            🔴 CRITICAL! Target {{ $labels.instance }} (job: {{ $labels.job }}) không phản hồi!
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            ⏱️ Đã down hơn 1 phút.
+            👉 Kiểm tra:
+              1. VPS có đang chạy không? (check provider dashboard)
+              2. Tailscale có kết nối không? (`tailscale status`)
+              3. Docker service có running không? (`docker ps`)
+          runbook_url: "https://wiki.ansanuit.me/runbooks/vps-down"
+
+      # -----------------------------------------------------------------------
+      # Network Traffic
+      # -----------------------------------------------------------------------
+      - alert: HighNetworkTraffic
+        expr: |
+          (
+            rate(node_network_receive_bytes_total{device!~"lo|veth.*|docker.*|br-.*"}[5m])
+            + rate(node_network_transmit_bytes_total{device!~"lo|veth.*|docker.*|br-.*"}[5m])
+          ) > 100 * 1024 * 1024
+        for: 5m
+        labels:
+          severity: warning
+          category: network
+        annotations:
+          summary: "🌐 Network traffic cao trên {{ $labels.vps_name | default $labels.instance }}"
+          description: |
+            ⚠️ Tổng bandwidth (RX+TX) đang vượt 100 MB/s trên interface {{ $labels.device }}
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            👉 Kiểm tra có DDoS, backup đang chạy, hoặc traffic spike bất thường không.
+          runbook_url: "https://wiki.ansanuit.me/runbooks/high-network"
+
+  # ===========================================================================
+  # Docker Health - Giám sát containers
+  # ===========================================================================
+  - name: docker-health
+    rules:
+      # -----------------------------------------------------------------------
+      # Container Down
+      # -----------------------------------------------------------------------
+      - alert: ContainerDown
+        expr: |
+          absent(container_last_seen{name!=""})
+          or (time() - container_last_seen{name!=""}) > 60
+        for: 1m
+        labels:
+          severity: critical
+          category: container
+        annotations:
+          summary: "📦💀 Container STOPPED: {{ $labels.name }}"
+          description: |
+            🔴 Container {{ $labels.name }} đã dừng hoạt động!
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            👉 Kiểm tra logs: `docker logs {{ $labels.name }} --tail 50`
+            👉 Restart: `docker compose up -d {{ $labels.name }}`
+          runbook_url: "https://wiki.ansanuit.me/runbooks/container-down"
+
+      # -----------------------------------------------------------------------
+      # Container CPU High
+      # -----------------------------------------------------------------------
+      - alert: ContainerCPUHigh
+        expr: |
+          (
+            rate(container_cpu_usage_seconds_total{name!=""}[5m])
+          ) * 100 > 80
+        for: 10m
+        labels:
+          severity: warning
+          category: container
+        annotations:
+          summary: "📦🔥 Container CPU cao: {{ $labels.name }}"
+          description: |
+            ⚠️ Container {{ $labels.name }} đang sử dụng {{ printf "%.1f" $value }}% CPU
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            ⏱️ Đã duy trì trên 80% trong 10 phút.
+            👉 Kiểm tra: `docker stats {{ $labels.name }}`
+          runbook_url: "https://wiki.ansanuit.me/runbooks/container-cpu-high"
+
+      # -----------------------------------------------------------------------
+      # Container Memory High
+      # -----------------------------------------------------------------------
+      - alert: ContainerMemoryHigh
+        expr: |
+          (
+            container_memory_usage_bytes{name!=""}
+            / container_spec_memory_limit_bytes{name!=""}
+          ) * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+          category: container
+        annotations:
+          summary: "📦🧠 Container RAM cao: {{ $labels.name }}"
+          description: |
+            ⚠️ Container {{ $labels.name }} đang sử dụng {{ printf "%.1f" $value }}% memory limit
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            👉 Có thể bị OOM Kill bất cứ lúc nào!
+            👉 Tăng memory limit hoặc kiểm tra memory leak.
+          runbook_url: "https://wiki.ansanuit.me/runbooks/container-memory-high"
+
+      # -----------------------------------------------------------------------
+      # Container Restarting (crash loop)
+      # -----------------------------------------------------------------------
+      - alert: ContainerRestarting
+        expr: |
+          increase(container_restart_count{name!=""}[15m]) > 3
+        for: 0m
+        labels:
+          severity: critical
+          category: container
+        annotations:
+          summary: "📦🔄 Container đang restart liên tục: {{ $labels.name }}"
+          description: |
+            🔴 Container {{ $labels.name }} đã restart {{ printf "%.0f" $value }} lần trong 15 phút!
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            ⚡ Có thể đang ở trạng thái crash loop!
+            👉 Kiểm tra logs: `docker logs {{ $labels.name }} --tail 100`
+            👉 Kiểm tra exit code: `docker inspect {{ $labels.name }} --format='{{ "{{" }}.State.ExitCode{{ "}}" }}'`
+          runbook_url: "https://wiki.ansanuit.me/runbooks/container-restarting"
+
+      # -----------------------------------------------------------------------
+      # Container OOM Killed
+      # -----------------------------------------------------------------------
+      - alert: ContainerOOMKilled
+        expr: |
+          container_oom_events_total{name!=""} > 0
+        for: 0m
+        labels:
+          severity: critical
+          category: container
+        annotations:
+          summary: "📦💥 Container bị OOM Kill: {{ $labels.name }}"
+          description: |
+            🔴 Container {{ $labels.name }} đã bị OOM (Out of Memory) Kill!
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            ⚡ Container đã vượt quá memory limit và bị kernel kill.
+            👉 Tăng memory limit trong docker-compose.yml
+            👉 Kiểm tra memory leak trong application.
+          runbook_url: "https://wiki.ansanuit.me/runbooks/container-oom"
+
+  # ===========================================================================
+  # Application Health - Giám sát HTTP/Response time
+  # ===========================================================================
+  - name: application-health
+    rules:
+      # -----------------------------------------------------------------------
+      # High HTTP Error Rate (5xx)
+      # -----------------------------------------------------------------------
+      - alert: HighHTTPErrorRate
+        expr: |
+          (
+            sum by (instance, vps_name) (
+              rate(http_requests_total{status=~"5.."}[5m])
+            )
+            / sum by (instance, vps_name) (
+              rate(http_requests_total[5m])
+            )
+          ) * 100 > 5
+        for: 5m
+        labels:
+          severity: critical
+          category: application
+        annotations:
+          summary: "🌐❌ Tỷ lệ lỗi HTTP 5xx cao trên {{ $labels.vps_name | default $labels.instance }}"
+          description: |
+            🔴 Tỷ lệ lỗi 5xx đang ở mức {{ printf "%.2f" $value }}% (ngưỡng: 5%)
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            ⏱️ Đã duy trì trên 5% trong 5 phút.
+            👉 Kiểm tra application logs và database connectivity.
+          runbook_url: "https://wiki.ansanuit.me/runbooks/high-http-errors"
+
+      # -----------------------------------------------------------------------
+      # Slow Response Time
+      # -----------------------------------------------------------------------
+      - alert: SlowResponseTime
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, instance, vps_name) (
+              rate(http_request_duration_seconds_bucket[5m])
+            )
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+          category: application
+        annotations:
+          summary: "🌐🐌 Response time chậm trên {{ $labels.vps_name | default $labels.instance }}"
+          description: |
+            ⚠️ P95 response time đang ở mức {{ printf "%.2f" $value }}s (ngưỡng: 2s)
+            📍 Instance: {{ $labels.instance }}
+            🏷️ VPS: {{ $labels.vps_name | default "N/A" }}
+            👉 Kiểm tra:
+              1. Database query performance
+              2. External API latency
+              3. CPU/Memory pressure trên VPS
+          runbook_url: "https://wiki.ansanuit.me/runbooks/slow-response"

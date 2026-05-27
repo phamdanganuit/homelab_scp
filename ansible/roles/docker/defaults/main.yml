@@ -1,0 +1,48 @@
+---
+# =============================================================================
+# Role: docker — Default Variables
+# =============================================================================
+# Cấu hình Docker CE + Docker Compose trên Debian/Ubuntu.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Docker Users — thêm user vào group 'docker' để chạy docker không cần sudo
+# -----------------------------------------------------------------------------
+docker_users:
+  - deploy
+
+# -----------------------------------------------------------------------------
+# Docker Daemon — Log Rotation
+# -----------------------------------------------------------------------------
+# Docker mặc định giữ log vô hạn, gây đầy disk. Cấu hình json-file driver
+# với rotation để tránh vấn đề này.
+docker_log_driver: "json-file"
+docker_log_max_size: "10m"
+docker_log_max_file: "3"
+
+# -----------------------------------------------------------------------------
+# Docker Daemon — Storage & Network
+# -----------------------------------------------------------------------------
+docker_storage_driver: "overlay2"
+docker_live_restore: true
+
+# -----------------------------------------------------------------------------
+# Docker Daemon — DNS (để trống = sử dụng DNS mặc định của host)
+# -----------------------------------------------------------------------------
+docker_dns: []
+
+# -----------------------------------------------------------------------------
+# Docker Edition & Packages
+# -----------------------------------------------------------------------------
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# Prerequisite packages cho Docker repository
+docker_prerequisite_packages:
+  - ca-certificates
+  - curl
+  - gnupg

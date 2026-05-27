@@ -1,0 +1,100 @@
+---
+# =============================================================================
+# Role: docker — Tasks
+# =============================================================================
+# Cài đặt Docker CE + Docker Compose plugin trên Debian/Ubuntu.
+# Dựa trên official Docker install guide + hardening với daemon config.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# 1. Prerequisites
+# ---------------------------------------------------------------------------
+- name: Install Docker prerequisite packages
+  ansible.builtin.apt:
+    name: "{{ docker_prerequisite_packages }}"
+    state: present
+    update_cache: yes
+  tags: [docker, packages]
+
+# ---------------------------------------------------------------------------
+# 2. Docker GPG Key
+# ---------------------------------------------------------------------------
+- name: Create directory for Docker GPG key
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+  tags: [docker, repo]
+
+- name: Add Docker's official GPG key
+  ansible.builtin.get_url:
+    url: "https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg"
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+  tags: [docker, repo]
+
+# ---------------------------------------------------------------------------
+# 3. Docker Repository
+# ---------------------------------------------------------------------------
+- name: Add Docker APT repository
+  ansible.builtin.apt_repository:
+    repo: >-
+      deb [arch={{ 'amd64' if ansible_architecture == 'x86_64' else ansible_architecture }}
+      signed-by=/etc/apt/keyrings/docker.asc]
+      https://download.docker.com/linux/{{ ansible_distribution | lower }}
+      {{ ansible_distribution_release }} stable
+    state: present
+    filename: docker
+  tags: [docker, repo]
+
+# ---------------------------------------------------------------------------
+# 4. Install Docker Engine
+# ---------------------------------------------------------------------------
+- name: Install Docker CE, CLI, containerd, and plugins
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+    update_cache: yes
+  tags: [docker, packages]
+
+# ---------------------------------------------------------------------------
+# 5. Docker Users
+# ---------------------------------------------------------------------------
+- name: Add users to 'docker' group
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: yes
+  loop: "{{ docker_users }}"
+  tags: [docker, user]
+
+# ---------------------------------------------------------------------------
+# 6. Docker Daemon Configuration
+# ---------------------------------------------------------------------------
+- name: Deploy Docker daemon.json configuration
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+    backup: yes
+  notify: Restart docker
+  tags: [docker, config]
+
+# ---------------------------------------------------------------------------
+# 7. Enable & Start Docker
+# ---------------------------------------------------------------------------
+- name: Enable and start Docker service
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: yes
+  tags: [docker, service]
+
+- name: Enable containerd service
+  ansible.builtin.service:
+    name: containerd
+    state: started
+    enabled: yes
+  tags: [docker, service]

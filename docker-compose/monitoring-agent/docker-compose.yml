@@ -1,0 +1,121 @@
+# =============================================================================
+# Monitoring Agent Stack — deployed on EACH VPS
+# =============================================================================
+# Collects system metrics (node-exporter), container metrics (cadvisor),
+# and ships logs (promtail) back to the central Loki instance on Proxmox.
+#
+# Usage:
+#   cp .env.example .env   # fill in real values
+#   docker compose up -d
+# =============================================================================
+
+networks:
+  monitoring:
+    name: monitoring
+    driver: bridge
+
+services:
+  # ---------------------------------------------------------------------------
+  # Node Exporter — host-level system metrics (CPU, RAM, disk, network)
+  # ---------------------------------------------------------------------------
+  # Exposes Prometheus metrics on :9100.
+  # We use --web.listen-address to bind ONLY to the Tailscale IP so the
+  # exporter is never reachable from the public internet.
+  # pid: host  — required so node-exporter can report accurate process metrics.
+  # Volumes are mounted read-only for security.
+  # ---------------------------------------------------------------------------
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    restart: unless-stopped
+    pid: host                          # share host PID namespace for process metrics
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--path.rootfs=/host/rootfs'
+      - '--web.listen-address=${TAILSCALE_IP}:9100'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/rootfs:ro
+    networks:
+      - monitoring
+    # Note: we do NOT use network_mode:host here so that we can keep the
+    # named 'monitoring' network. The --web.listen-address flag above
+    # ensures we only listen on the Tailscale interface.  If you need full
+    # host-network fidelity (e.g. all NIC stats), switch to network_mode:
+    # host and remove the networks key — but then cadvisor / promtail will
+    # need to reach this container via the host IP instead of the DNS name.
+    mem_limit: 128m
+    mem_reservation: 64m
+    labels:
+      - "com.homelab.role=monitoring-agent"
+      - "com.homelab.component=node-exporter"
+
+  # ---------------------------------------------------------------------------
+  # cAdvisor — per-container resource usage and performance metrics
+  # ---------------------------------------------------------------------------
+  # Provides CPU, memory, network, and filesystem stats for every running
+  # Docker container.  Exposes metrics on :8080.
+  # All Docker-related paths are mounted read-only.
+  # ---------------------------------------------------------------------------
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: cadvisor
+    restart: unless-stopped
+    privileged: true                   # needed for full cgroup/device access
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    ports:
+      - "${TAILSCALE_IP}:8080:8080"    # bind to Tailscale IP only
+    networks:
+      - monitoring
+    mem_limit: 256m
+    mem_reservation: 128m
+    labels:
+      - "com.homelab.role=monitoring-agent"
+      - "com.homelab.component=cadvisor"
+
+  # ---------------------------------------------------------------------------
+  # Promtail — log collection agent, ships to central Loki
+  # ---------------------------------------------------------------------------
+  # Tails system logs and Docker container logs, then pushes them to Loki
+  # over the Tailscale network.  Config lives in ./promtail-config.yml.
+  # Environment variables are interpolated by Promtail at runtime (the
+  # config file uses ${VAR} syntax).
+  # ---------------------------------------------------------------------------
+  promtail:
+    image: grafana/promtail:3.1.0
+    container_name: promtail
+    restart: unless-stopped
+    command: -config.file=/etc/promtail/promtail-config.yml -config.expand-env=true
+    environment:
+      - LOKI_URL=${LOKI_URL}
+      - HOSTNAME=${HOSTNAME}
+      - VPS_NAME=${VPS_NAME}
+    volumes:
+      # Promtail config
+      - ./promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      # System logs
+      - /var/log:/var/log:ro
+      # Docker container logs (JSON-file driver)
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      # Positions file — remember read offsets across restarts
+      - promtail-positions:/tmp/promtail
+    networks:
+      - monitoring
+    mem_limit: 128m
+    mem_reservation: 64m
+    labels:
+      - "com.homelab.role=monitoring-agent"
+      - "com.homelab.component=promtail"
+
+# Named volume to persist Promtail read-cursor positions across restarts
+volumes:
+  promtail-positions:
+    name: promtail-positions

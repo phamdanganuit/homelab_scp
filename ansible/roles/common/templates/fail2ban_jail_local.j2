@@ -1,0 +1,46 @@
+# =============================================================================
+# /etc/fail2ban/jail.local — Fail2ban Configuration
+# =============================================================================
+# Managed by Ansible — DO NOT EDIT MANUALLY
+# Role: common | Template: fail2ban_jail_local.j2
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Global Defaults
+# ---------------------------------------------------------------------------
+[DEFAULT]
+# Ban duration (1h mặc định)
+bantime  = {{ fail2ban_bantime }}
+
+# Thời gian kiểm tra log để tìm lỗi
+findtime = {{ fail2ban_findtime }}
+
+# Số lần thử tối đa trước khi bị ban
+maxretry = {{ fail2ban_maxretry }}
+
+# Bỏ qua các IP nội bộ và Tailscale subnet (tránh tự lock chính mình)
+ignoreip = {{ fail2ban_ignoreip }}
+
+# Backend dùng systemd journal nếu có, fallback auto
+backend  = auto
+
+# Ban action — sử dụng iptables-multiport cho hiệu suất tốt
+banaction = iptables-multiport
+banaction_allports = iptables-allports
+
+# Email alerts (để trống nếu không cần)
+destemail = root@localhost
+sender    = fail2ban@localhost
+mta       = sendmail
+action    = %(action_)s
+
+# ---------------------------------------------------------------------------
+# SSH Jail — bảo vệ chống brute-force SSH
+# ---------------------------------------------------------------------------
+[sshd]
+enabled  = {{ fail2ban_ssh_enabled | lower }}
+port     = {{ ssh_port }}
+filter   = sshd
+logpath  = /var/log/auth.log
+maxretry = {{ fail2ban_ssh_maxretry }}
+bantime  = {{ fail2ban_ssh_bantime }}

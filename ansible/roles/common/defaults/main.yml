@@ -1,0 +1,107 @@
+---
+# =============================================================================
+# Role: common — Default Variables
+# =============================================================================
+# Giá trị mặc định cho base system setup. Override trong group_vars hoặc
+# host_vars nếu cần thay đổi cho từng host/group cụ thể.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Deploy User
+# -----------------------------------------------------------------------------
+deploy_user: deploy
+deploy_password_hash: "!"                # locked by default — use SSH keys
+deploy_shell: /bin/bash
+
+# -----------------------------------------------------------------------------
+# Timezone & NTP
+# -----------------------------------------------------------------------------
+common_timezone: "Asia/Ho_Chi_Minh"
+
+common_ntp_servers:
+  - 0.pool.ntp.org
+  - 1.pool.ntp.org
+  - 2.pool.ntp.org
+  - 3.pool.ntp.org
+  # Regional NTP servers cho latency thấp hơn ở Việt Nam
+  - 0.asia.pool.ntp.org
+  - 1.asia.pool.ntp.org
+
+# -----------------------------------------------------------------------------
+# Common Packages — cài trên mọi host
+# -----------------------------------------------------------------------------
+common_packages:
+  - htop
+  - curl
+  - wget
+  - git
+  - unzip
+  - jq
+  - vim
+  - fail2ban
+  - ufw
+  - sudo
+  - ca-certificates
+  - gnupg
+  - lsb-release
+  - apt-transport-https
+  - software-properties-common
+  - unattended-upgrades
+  - net-tools
+  - dnsutils
+  - rsync
+  - tmux
+  - ncdu
+  - iotop
+  - ntp
+
+# -----------------------------------------------------------------------------
+# SSH Hardening
+# -----------------------------------------------------------------------------
+ssh_port: 22
+ssh_permit_root_login: "no"
+ssh_password_authentication: "no"
+ssh_pubkey_authentication: "yes"
+ssh_max_auth_tries: 3
+ssh_client_alive_interval: 300
+ssh_client_alive_count_max: 2
+ssh_login_grace_time: 60
+ssh_x11_forwarding: "no"
+ssh_allow_agent_forwarding: "no"
+ssh_allow_tcp_forwarding: "no"
+
+# Danh sách user được phép SSH vào (để trống = cho phép tất cả)
+ssh_allow_users: []
+
+# -----------------------------------------------------------------------------
+# UFW Firewall
+# -----------------------------------------------------------------------------
+# Các port mở mặc định cho mọi host
+ufw_default_rules:
+  - { port: "22", proto: "tcp", comment: "SSH" }
+
+# Các port chỉ cho phép từ Tailscale subnet
+ufw_tailscale_rules: []
+
+# Tailscale CGNAT subnet (RFC 6598)
+tailscale_subnet: "100.64.0.0/10"
+
+# -----------------------------------------------------------------------------
+# Fail2ban
+# -----------------------------------------------------------------------------
+fail2ban_bantime: "1h"
+fail2ban_findtime: "10m"
+fail2ban_maxretry: 5
+fail2ban_ignoreip: "127.0.0.1/8 ::1 100.64.0.0/10"
+
+# SSH jail
+fail2ban_ssh_enabled: true
+fail2ban_ssh_maxretry: 3
+fail2ban_ssh_bantime: "2h"
+
+# -----------------------------------------------------------------------------
+# Unattended Upgrades
+# -----------------------------------------------------------------------------
+unattended_upgrades_enabled: true
+unattended_upgrades_mail: ""
+unattended_upgrades_reboot: false

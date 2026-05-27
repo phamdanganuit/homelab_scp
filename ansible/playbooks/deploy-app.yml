@@ -1,0 +1,38 @@
+---
+# =============================================================================
+# Playbook: deploy-app.yml
+# =============================================================================
+# Purpose: Pulls latest code/configs and deploys a Docker Compose application
+# Usage:   ansible-playbook -i inventory/hosts.yml playbooks/deploy-app.yml -e "app_name=wiki app_dir=/opt/apps/wiki"
+# =============================================================================
+
+- name: Deploy Docker Compose Application
+  hosts: all
+  become: yes
+  become_user: "{{ deploy_user | default('deploy') }}"
+  
+  tasks:
+    - name: Ensure app directory exists
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: '0755'
+      when: app_dir is defined
+
+    - name: Pull latest Docker images
+      ansible.builtin.command: docker compose pull
+      args:
+        chdir: "{{ app_dir }}"
+      when: app_dir is defined
+      changed_when: true
+
+    - name: Deploy application
+      ansible.builtin.command: docker compose up -d
+      args:
+        chdir: "{{ app_dir }}"
+      when: app_dir is defined
+      changed_when: true
+
+    - name: Clean up unused Docker resources
+      ansible.builtin.command: docker system prune -f
+      changed_when: false

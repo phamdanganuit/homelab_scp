@@ -1,0 +1,33 @@
+---
+# =============================================================================
+# CrowdSec Role — defaults/main.yml
+# =============================================================================
+# Default variables for the CrowdSec IDS/IPS deployment.
+# Override these in group_vars or host_vars as needed.
+# =============================================================================
+
+# Directory where CrowdSec docker-compose files live
+crowdsec_dir: /opt/crowdsec
+
+# CrowdSec image
+crowdsec_image: "crowdsecurity/crowdsec:latest"
+
+# Collections to install (space-separated for COLLECTIONS env var)
+crowdsec_collections:
+  - crowdsecurity/traefik
+  - crowdsecurity/linux
+  - crowdsecurity/sshd
+
+# Bouncer configuration
+crowdsec_traefik_bouncer_enabled: true
+crowdsec_traefik_bouncer_image: "fbonalair/traefik-crowdsec-bouncer:latest"
+
+# Log paths to monitor
+crowdsec_traefik_log_path: /var/log/traefik
+crowdsec_syslog_path: /var/log
+
+# Resource limits
+crowdsec_memory_limit: "256M"
+
+# Docker network
+crowdsec_docker_network: proxy

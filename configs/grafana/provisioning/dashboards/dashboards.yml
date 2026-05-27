@@ -1,0 +1,36 @@
+# =============================================================================
+# Grafana Dashboard Provisioning
+# =============================================================================
+# Tells Grafana where to find dashboard JSON files.
+# Dashboard files are mounted from the host into the container at
+# /var/lib/grafana/dashboards (see docker-compose.yml volumes).
+#
+# To add a new dashboard:
+#   1. Export the dashboard JSON from Grafana UI
+#   2. Save it to configs/grafana/dashboards/<name>.json
+#   3. Restart Grafana or wait for the next folder scan (10s interval)
+# =============================================================================
+
+apiVersion: 1
+
+providers:
+  - name: 'Homelab Dashboards'
+    # Unique ID for this provider
+    orgId: 1
+    # Path inside the container where dashboard JSON files are stored
+    folder: ''
+    # Default folder name in Grafana UI
+    folderUid: ''
+    type: file
+    # Disable editing provisioned dashboards in UI to prevent drift
+    # (changes made in UI will be lost on next restart)
+    disableDeletion: false
+    # Allow updating dashboards when JSON files change
+    updateIntervalSeconds: 10
+    # Allow Grafana UI edits (set to false for strict GitOps)
+    allowUiUpdates: true
+    options:
+      # Must match the volume mount path in docker-compose.yml
+      path: /var/lib/grafana/dashboards
+      # Watch for file changes
+      foldersFromFilesStructure: false

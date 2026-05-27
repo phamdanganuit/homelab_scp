@@ -1,0 +1,15 @@
+---
+# =============================================================================
+# Playbook: security-harden.yml
+# =============================================================================
+# Purpose: Deploys CrowdSec IDS/IPS and applies additional security hardening
+# Usage:   ansible-playbook -i inventory/hosts.yml playbooks/security-harden.yml
+# =============================================================================
+
+- name: Apply Security Hardening
+  hosts: all
+  become: yes
+  vars:
+    deploy_user: deploy
+  roles:
+    - { role: crowdsec, tags: ['crowdsec', 'security'] }

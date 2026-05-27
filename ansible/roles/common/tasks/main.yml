@@ -1,0 +1,198 @@
+---
+# =============================================================================
+# Role: common — Tasks
+# =============================================================================
+# Base system setup cho tất cả hosts (VPS & Proxmox).
+# Bao gồm: timezone, NTP, packages, deploy user, SSH hardening, UFW, fail2ban,
+# và unattended-upgrades.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# 1. System Update
+# ---------------------------------------------------------------------------
+- name: Update apt cache and upgrade all packages
+  ansible.builtin.apt:
+    update_cache: yes
+    upgrade: dist
+    cache_valid_time: 3600
+  tags: [common, packages]
+
+# ---------------------------------------------------------------------------
+# 2. Timezone
+# ---------------------------------------------------------------------------
+- name: Set timezone to {{ common_timezone }}
+  ansible.builtin.timezone:
+    name: "{{ common_timezone }}"
+  tags: [common, timezone]
+
+# ---------------------------------------------------------------------------
+# 3. NTP Configuration
+# ---------------------------------------------------------------------------
+- name: Install NTP package
+  ansible.builtin.apt:
+    name: ntp
+    state: present
+  tags: [common, ntp]
+
+- name: Configure NTP servers
+  ansible.builtin.template:
+    src: ntp.conf.j2
+    dest: /etc/ntp.conf
+    owner: root
+    group: root
+    mode: "0644"
+    backup: yes
+  notify: Restart ntp
+  tags: [common, ntp]
+  when: common_ntp_servers | length > 0
+
+- name: Enable and start NTP service
+  ansible.builtin.service:
+    name: ntp
+    state: started
+    enabled: yes
+  tags: [common, ntp]
+
+# ---------------------------------------------------------------------------
+# 4. Common Packages
+# ---------------------------------------------------------------------------
+- name: Install common packages
+  ansible.builtin.apt:
+    name: "{{ common_packages }}"
+    state: present
+  tags: [common, packages]
+
+# ---------------------------------------------------------------------------
+# 5. Deploy User
+# ---------------------------------------------------------------------------
+- name: Create deploy user '{{ deploy_user }}'
+  ansible.builtin.user:
+    name: "{{ deploy_user }}"
+    state: present
+    shell: "{{ deploy_shell }}"
+    groups: sudo
+    append: yes
+    password: "{{ deploy_password_hash }}"
+    create_home: yes
+  tags: [common, user]
+
+- name: Allow '{{ deploy_user }}' passwordless sudo
+  ansible.builtin.lineinfile:
+    path: "/etc/sudoers.d/{{ deploy_user }}"
+    line: "{{ deploy_user }} ALL=(ALL) NOPASSWD: ALL"
+    create: yes
+    validate: "visudo -cf %s"
+    mode: "0440"
+  tags: [common, user]
+
+- name: Set up authorized_keys for deploy user (if SSH key provided)
+  ansible.posix.authorized_key:
+    user: "{{ deploy_user }}"
+    key: "{{ deploy_ssh_public_key }}"
+    state: present
+  when: deploy_ssh_public_key is defined and deploy_ssh_public_key | length > 0
+  tags: [common, user, ssh]
+
+# ---------------------------------------------------------------------------
+# 6. SSH Hardening
+# ---------------------------------------------------------------------------
+- name: Deploy hardened sshd_config
+  ansible.builtin.template:
+    src: sshd_config.j2
+    dest: /etc/ssh/sshd_config
+    owner: root
+    group: root
+    mode: "0600"
+    validate: "sshd -t -f %s"
+    backup: yes
+  notify: Restart sshd
+  tags: [common, ssh]
+
+# ---------------------------------------------------------------------------
+# 7. UFW Firewall
+# ---------------------------------------------------------------------------
+- name: Configure UFW — default deny incoming
+  community.general.ufw:
+    default: deny
+    direction: incoming
+  tags: [common, firewall]
+
+- name: Configure UFW — default allow outgoing
+  community.general.ufw:
+    default: allow
+    direction: outgoing
+  tags: [common, firewall]
+
+- name: "UFW — allow default ports"
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port }}"
+    proto: "{{ item.proto }}"
+    comment: "{{ item.comment | default(omit) }}"
+  loop: "{{ ufw_default_rules }}"
+  tags: [common, firewall]
+
+- name: "UFW — allow Tailscale-only ports ({{ tailscale_subnet }})"
+  community.general.ufw:
+    rule: allow
+    src: "{{ tailscale_subnet }}"
+    port: "{{ item.port }}"
+    proto: "{{ item.proto }}"
+    comment: "{{ item.comment | default(omit) }}"
+  loop: "{{ ufw_tailscale_rules }}"
+  tags: [common, firewall]
+
+- name: Enable UFW
+  community.general.ufw:
+    state: enabled
+  tags: [common, firewall]
+
+# ---------------------------------------------------------------------------
+# 8. Fail2ban
+# ---------------------------------------------------------------------------
+- name: Deploy fail2ban jail.local configuration
+  ansible.builtin.template:
+    src: fail2ban_jail_local.j2
+    dest: /etc/fail2ban/jail.local
+    owner: root
+    group: root
+    mode: "0644"
+    backup: yes
+  notify: Restart fail2ban
+  tags: [common, fail2ban]
+
+- name: Enable and start fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: yes
+  tags: [common, fail2ban]
+
+# ---------------------------------------------------------------------------
+# 9. Unattended Upgrades
+# ---------------------------------------------------------------------------
+- name: Enable unattended-upgrades
+  ansible.builtin.debconf:
+    name: unattended-upgrades
+    question: unattended-upgrades/enable_auto_updates
+    vtype: boolean
+    value: "{{ unattended_upgrades_enabled | string }}"
+  when: unattended_upgrades_enabled
+  tags: [common, upgrades]
+
+- name: Configure unattended-upgrades auto-reboot
+  ansible.builtin.lineinfile:
+    path: /etc/apt/apt.conf.d/50unattended-upgrades
+    regexp: '^.*Unattended-Upgrade::Automatic-Reboot '
+    line: 'Unattended-Upgrade::Automatic-Reboot "{{ unattended_upgrades_reboot | lower }}";'
+    create: yes
+  tags: [common, upgrades]
+
+- name: Configure unattended-upgrades mail notifications
+  ansible.builtin.lineinfile:
+    path: /etc/apt/apt.conf.d/50unattended-upgrades
+    regexp: '^.*Unattended-Upgrade::Mail '
+    line: 'Unattended-Upgrade::Mail "{{ unattended_upgrades_mail }}";'
+    create: yes
+  when: unattended_upgrades_mail | length > 0
+  tags: [common, upgrades]

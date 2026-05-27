@@ -1,0 +1,58 @@
+# =============================================================================
+# CrowdSec Docker Compose — Ansible Template
+# =============================================================================
+# Deployed by the crowdsec Ansible role.
+# Monitors Traefik access logs and system auth logs.
+# =============================================================================
+
+services:
+  crowdsec:
+    image: {{ crowdsec_image }}
+    container_name: crowdsec
+    restart: unless-stopped
+    environment:
+      - COLLECTIONS={{ crowdsec_collections | join(' ') }}
+    volumes:
+      # Persist configuration and database
+      - ./config:/etc/crowdsec
+      - ./data:/var/lib/crowdsec/data
+      # Read logs from Traefik
+      - {{ crowdsec_traefik_log_path }}:/var/log/traefik:ro
+      # Read system auth log
+      - {{ crowdsec_syslog_path }}/auth.log:/var/log/auth.log:ro
+      - {{ crowdsec_syslog_path }}/syslog:/var/log/syslog:ro
+    networks:
+      - {{ crowdsec_docker_network }}
+    deploy:
+      resources:
+        limits:
+          memory: {{ crowdsec_memory_limit }}
+    labels:
+      - "com.homelab.role=security"
+      - "com.homelab.component=crowdsec"
+
+{% if crowdsec_traefik_bouncer_enabled %}
+  # Traefik Bouncer — blocks malicious IPs at the reverse proxy level
+  traefik-bouncer:
+    image: {{ crowdsec_traefik_bouncer_image }}
+    container_name: crowdsec-traefik-bouncer
+    restart: unless-stopped
+    environment:
+      - CROWDSEC_BOUNCER_API_KEY=${CROWDSEC_BOUNCER_API_KEY}
+      - CROWDSEC_AGENT_HOST=crowdsec:8080
+    depends_on:
+      - crowdsec
+    networks:
+      - {{ crowdsec_docker_network }}
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+    labels:
+      - "com.homelab.role=security"
+      - "com.homelab.component=crowdsec-bouncer"
+{% endif %}
+
+networks:
+  {{ crowdsec_docker_network }}:
+    external: true

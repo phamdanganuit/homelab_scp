@@ -1,0 +1,59 @@
+---
+# =============================================================================
+# CrowdSec Role — tasks/main.yml
+# =============================================================================
+# Deploys CrowdSec IDS/IPS via Docker Compose.
+# Monitors Traefik access logs and system auth logs.
+# =============================================================================
+
+- name: Ensure CrowdSec directories exist
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ deploy_user | default('deploy') }}"
+    group: "{{ deploy_user | default('deploy') }}"
+    mode: '0755'
+  loop:
+    - "{{ crowdsec_dir }}"
+    - "{{ crowdsec_dir }}/config"
+    - "{{ crowdsec_dir }}/data"
+
+- name: Ensure Traefik log directory exists
+  file:
+    path: "{{ crowdsec_traefik_log_path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Template CrowdSec docker-compose.yml
+  template:
+    src: docker-compose.yml.j2
+    dest: "{{ crowdsec_dir }}/docker-compose.yml"
+    owner: "{{ deploy_user | default('deploy') }}"
+    group: "{{ deploy_user | default('deploy') }}"
+    mode: '0644'
+  notify: Restart CrowdSec
+
+- name: Start CrowdSec stack
+  command: docker compose up -d
+  args:
+    chdir: "{{ crowdsec_dir }}"
+  become_user: "{{ deploy_user | default('deploy') }}"
+  register: crowdsec_compose
+  changed_when: "'Created' in crowdsec_compose.stdout or 'Started' in crowdsec_compose.stdout or 'Recreated' in crowdsec_compose.stdout"
+
+- name: Wait for CrowdSec to be ready
+  command: docker exec crowdsec cscli version
+  register: crowdsec_ready
+  retries: 10
+  delay: 5
+  until: crowdsec_ready.rc == 0
+  changed_when: false
+
+- name: Install CrowdSec collections
+  command: "docker exec crowdsec cscli collections install {{ item }}"
+  loop: "{{ crowdsec_collections }}"
+  register: collection_install
+  changed_when: "'overwrite' not in collection_install.stderr and 'already' not in collection_install.stderr"
+  failed_when: collection_install.rc != 0 and 'already' not in collection_install.stderr

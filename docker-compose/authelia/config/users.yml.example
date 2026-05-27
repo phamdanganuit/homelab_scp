@@ -1,0 +1,13 @@
+# Example users file for Authelia
+# You can generate a password hash using the authelia CLI:
+# docker run --rm authelia/authelia:4.38 authelia crypto hash generate argon2 --password 'your_secure_password'
+
+users:
+  admin:
+    displayname: "Admin User"
+    # Example hash for 'password' (DO NOT USE IN PRODUCTION)
+    password: "$argon2id$v=19$m=65536,t=3,p=4$R6B4o5oG42v0c6P2d0O1oQ$U4T5d5c6O4R6b0o5O4q0p4r0T6R4c5T4"
+    email: admin@ansanuit.me
+    groups:
+      - admins
+      - dev

@@ -1,0 +1,10 @@
+---
+# =============================================================================
+# CrowdSec Role — handlers/main.yml
+# =============================================================================
+
+- name: Restart CrowdSec
+  command: docker compose restart
+  args:
+    chdir: "{{ crowdsec_dir }}"
+  become_user: "{{ deploy_user | default('deploy') }}"

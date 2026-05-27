@@ -1,0 +1,119 @@
+# =============================================================================
+# Promtail Configuration — Log collection agent
+# =============================================================================
+# Ships logs from this VPS to the central Loki instance on Proxmox.
+#
+# Environment variables (expanded at runtime via -config.expand-env=true):
+#   LOKI_URL  — full URL of the Loki push API  (e.g. http://100.x.x.x:3100)
+#   HOSTNAME  — OS hostname of this machine
+#   VPS_NAME  — logical name: vps-core | vps-services | vps-staging
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Server — Promtail's own HTTP server (health checks, metrics, ready probe)
+# ---------------------------------------------------------------------------
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0                  # disable gRPC, we don't need it
+
+# ---------------------------------------------------------------------------
+# Positions — tracks how far we've read in each log file so we don't
+# re-send logs after a restart.
+# ---------------------------------------------------------------------------
+positions:
+  filename: /tmp/promtail/positions.yaml
+
+# ---------------------------------------------------------------------------
+# Clients — where to push logs.  We use the Loki push API endpoint.
+# ---------------------------------------------------------------------------
+clients:
+  - url: ${LOKI_URL}/loki/api/v1/push
+    tenant_id: homelab               # optional multi-tenancy identifier
+    batchwait: 1s                     # flush interval
+    batchsize: 1048576                # 1 MiB max batch
+
+# ---------------------------------------------------------------------------
+# Scrape Configs
+# ---------------------------------------------------------------------------
+scrape_configs:
+
+  # =========================================================================
+  # 1. System logs — syslog & auth log
+  # =========================================================================
+  # Tails traditional syslog files.  Each line is treated as plain text.
+  # Labels:  job=system-logs, host=<HOSTNAME>, vps_name=<VPS_NAME>
+  # =========================================================================
+  - job_name: system-logs
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: system-logs
+          host: ${HOSTNAME}
+          vps_name: ${VPS_NAME}
+          __path__: /var/log/syslog
+      - targets:
+          - localhost
+        labels:
+          job: system-logs
+          host: ${HOSTNAME}
+          vps_name: ${VPS_NAME}
+          log_type: auth
+          __path__: /var/log/auth.log
+
+    # Pipeline: parse syslog timestamp so Loki indexes by real event time
+    pipeline_stages:
+      - match:
+          selector: '{log_type="auth"}'
+          stages:
+            - regex:
+                expression: '^(?P<timestamp>\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+(?P<syslog_host>\S+)\s+(?P<process>[^\[:]+)'
+            - labels:
+                process:
+            - timestamp:
+                source: timestamp
+                format: "Jan  2 15:04:05"
+
+  # =========================================================================
+  # 2. Docker container logs (JSON-file logging driver)
+  # =========================================================================
+  # Docker writes container logs as JSON lines under
+  #   /var/lib/docker/containers/<id>/<id>-json.log
+  #
+  # Labels:  job=docker-logs, host=<HOSTNAME>, vps_name=<VPS_NAME>
+  # The pipeline extracts container_name, stream (stdout/stderr), and the
+  # real timestamp from Docker's JSON envelope.
+  # =========================================================================
+  - job_name: docker-logs
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: docker-logs
+          host: ${HOSTNAME}
+          vps_name: ${VPS_NAME}
+          __path__: /var/lib/docker/containers/**/*-json.log
+
+    pipeline_stages:
+      # Step 1: Parse the Docker JSON envelope
+      #   {"log":"...", "stream":"stdout", "time":"2024-01-15T12:00:00.000Z"}
+      - docker: {}
+
+      # Step 2: Use Docker's "time" field as the authoritative timestamp
+      - timestamp:
+          source: time
+          format: RFC3339Nano
+
+      # Step 3: Promote useful Docker fields to Loki labels for filtering
+      - labels:
+          stream:                      # stdout | stderr
+          container_name:
+
+      # Step 4: Drop empty log lines (Docker sometimes emits them)
+      - match:
+          selector: '{job="docker-logs"}'
+          stages:
+            - regex:
+                expression: '^\s*$'
+            - drop:
+                expression: '^\s*$'

@@ -1,0 +1,73 @@
+---
+# =============================================================================
+# group_vars/vps_nodes.yml - Variables specific to VPS nodes
+# =============================================================================
+# These variables apply to all hosts in the [vps_nodes] group.
+# They override or extend the values in group_vars/all.yml.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Deploy User
+# -----------------------------------------------------------------------------
+deploy_user: deploy
+deploy_user_shell: /bin/bash
+
+# -----------------------------------------------------------------------------
+# Docker
+# -----------------------------------------------------------------------------
+docker_users:
+  - deploy
+
+docker_log_driver: json-file
+docker_log_max_size: "10m"
+docker_log_max_file: "3"
+
+# Enable Docker metrics endpoint for Prometheus scraping
+docker_metrics_enabled: true
+docker_metrics_addr: "127.0.0.1:9323"
+
+# -----------------------------------------------------------------------------
+# Monitoring Agent
+# -----------------------------------------------------------------------------
+monitoring_dir: /opt/monitoring
+monitoring_agent_enabled: true
+
+# Image versions (pin for reproducibility)
+node_exporter_image: "prom/node-exporter:latest"
+cadvisor_image: "gcr.io/cadvisor/cadvisor:v0.49.1"
+promtail_image: "grafana/promtail:3.1.0"
+
+# Loki URL on Proxmox (via Tailscale)
+loki_url: "http://{{ monitoring_hub_tailscale_ip }}:{{ monitoring_loki_port }}"
+
+# -----------------------------------------------------------------------------
+# UFW Firewall — VPS-specific rules
+# -----------------------------------------------------------------------------
+# Public-facing ports
+ufw_public_ports:
+  - { port: "22",  proto: "tcp", comment: "SSH" }
+  - { port: "80",  proto: "tcp", comment: "HTTP" }
+  - { port: "443", proto: "tcp", comment: "HTTPS" }
+
+# Tailscale-only ports (metrics, restricted to 100.64.0.0/10)
+ufw_tailscale_ports:
+  - { port: "9100", proto: "tcp", comment: "node-exporter (Tailscale only)" }
+  - { port: "8080", proto: "tcp", comment: "cAdvisor (Tailscale only)" }
+  - { port: "9080", proto: "tcp", comment: "Promtail (Tailscale only)" }
+
+# -----------------------------------------------------------------------------
+# CrowdSec
+# -----------------------------------------------------------------------------
+crowdsec_enabled: true
+crowdsec_collections:
+  - crowdsecurity/linux
+  - crowdsecurity/sshd
+  - crowdsecurity/http-cve
+  - crowdsecurity/whitelist-good-actors
+
+# -----------------------------------------------------------------------------
+# fail2ban
+# -----------------------------------------------------------------------------
+fail2ban_maxretry: 5
+fail2ban_bantime: 3600
+fail2ban_findtime: 600

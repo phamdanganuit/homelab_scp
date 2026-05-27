@@ -1,0 +1,135 @@
+# =============================================================================
+# Loki Configuration
+# =============================================================================
+# Optimized for low resources (Proxmox LXC with 8GB total RAM).
+# Uses filesystem-based storage — no object storage (S3/GCS) needed.
+#
+# Key design choices:
+#   - Single-binary mode (no microservices) for simplicity
+#   - Filesystem storage at /loki (Docker volume)
+#   - 30-day log retention with compactor-based cleanup
+#   - Conservative query limits to prevent OOM on small hosts
+# =============================================================================
+
+# Disable multi-tenancy — single homelab user
+auth_enabled: false
+
+# -----------------------------------------------------------------------------
+# Server
+# -----------------------------------------------------------------------------
+server:
+  http_listen_port: 3100
+  # gRPC is used internally but we keep defaults
+  grpc_listen_port: 9096
+  # Log level — use 'debug' only when troubleshooting
+  log_level: warn
+
+# -----------------------------------------------------------------------------
+# Common settings shared across components
+# -----------------------------------------------------------------------------
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+# -----------------------------------------------------------------------------
+# Ingester - processes incoming log streams
+# -----------------------------------------------------------------------------
+ingester:
+  # Flush chunks to storage after 5 min of inactivity
+  chunk_idle_period: 5m
+  # Force-flush chunks older than 1 hour regardless of activity
+  max_chunk_age: 1h
+  # Target chunk size before flushing (1.5MB compressed)
+  chunk_target_size: 1536000
+  # Keep 256MB of chunks in memory max (prevents OOM)
+  chunk_retain_period: 30s
+  wal:
+    dir: /loki/wal
+
+# -----------------------------------------------------------------------------
+# Schema Config - how data is stored and indexed
+# -----------------------------------------------------------------------------
+schema_config:
+  configs:
+    - from: "2024-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+# -----------------------------------------------------------------------------
+# Storage Config
+# -----------------------------------------------------------------------------
+storage_config:
+  tsdb_shipper:
+    active_index_directory: /loki/tsdb-index
+    cache_location: /loki/tsdb-cache
+  filesystem:
+    directory: /loki/chunks
+
+# -----------------------------------------------------------------------------
+# Query Limits - prevent resource exhaustion
+# -----------------------------------------------------------------------------
+limits_config:
+  # Reject log entries older than 7 days (prevents backfill abuse)
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h    # 7 days
+  # Cap query results to prevent OOM
+  max_entries_limit_per_query: 5000
+  # Max number of streams per user
+  max_global_streams_per_user: 5000
+  # Ingestion rate limits (bytes/sec per tenant)
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+  # Max query length
+  max_query_length: 721h              # ~30 days
+  # Split queries into 15min intervals for better memory usage
+  split_queries_by_interval: 15m
+
+# -----------------------------------------------------------------------------
+# Compactor - handles retention & index compaction
+# -----------------------------------------------------------------------------
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  # Enable retention enforcement
+  retention_enabled: true
+  # How often to check for expired data
+  delete_request_cancel_period: 10m
+  # Keep logs for 30 days, then delete
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 150
+
+# -----------------------------------------------------------------------------
+# Table Manager - legacy retention (backup to compactor)
+# -----------------------------------------------------------------------------
+table_manager:
+  retention_deletes_enabled: true
+  retention_period: 720h              # 30 days
+
+# -----------------------------------------------------------------------------
+# Query Frontend - optimizes queries
+# -----------------------------------------------------------------------------
+query_range:
+  # Cache results for repeated queries
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 100              # Keep cache small for LXC
+
+# -----------------------------------------------------------------------------
+# Analytics - disable phone-home telemetry
+# -----------------------------------------------------------------------------
+analytics:
+  reporting_enabled: false

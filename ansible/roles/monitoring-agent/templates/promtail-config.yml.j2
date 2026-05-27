@@ -1,0 +1,111 @@
+# =============================================================================
+# Promtail Configuration — Log collection agent
+# =============================================================================
+# Managed by Ansible — DO NOT EDIT MANUALLY
+# Role: monitoring-agent | Template: promtail-config.yml.j2
+# Host: {{ inventory_hostname }}
+# =============================================================================
+# Ships logs from this VPS to the central Loki instance on Proxmox.
+#
+# Environment variables (expanded at runtime via -config.expand-env=true):
+#   LOKI_URL  — full URL of the Loki push API
+#   HOSTNAME  — OS hostname of this machine
+#   VPS_NAME  — logical name: vps-core | vps-services | vps-staging
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Server — Promtail's own HTTP server (health checks, metrics, ready probe)
+# ---------------------------------------------------------------------------
+server:
+  http_listen_port: {{ promtail_http_port }}
+  grpc_listen_port: 0
+
+# ---------------------------------------------------------------------------
+# Positions — tracks how far we've read in each log file
+# ---------------------------------------------------------------------------
+positions:
+  filename: /tmp/promtail/positions.yaml
+
+# ---------------------------------------------------------------------------
+# Clients — where to push logs (Loki push API endpoint)
+# ---------------------------------------------------------------------------
+clients:
+  - url: ${LOKI_URL}/loki/api/v1/push
+    tenant_id: {{ promtail_tenant_id }}
+    batchwait: {{ promtail_batch_wait }}
+    batchsize: {{ promtail_batch_size }}
+
+# ---------------------------------------------------------------------------
+# Scrape Configs
+# ---------------------------------------------------------------------------
+scrape_configs:
+
+  # =========================================================================
+  # 1. System logs — syslog & auth log
+  # =========================================================================
+  - job_name: system-logs
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: system-logs
+          host: ${HOSTNAME}
+          vps_name: ${VPS_NAME}
+          __path__: /var/log/syslog
+      - targets:
+          - localhost
+        labels:
+          job: system-logs
+          host: ${HOSTNAME}
+          vps_name: ${VPS_NAME}
+          log_type: auth
+          __path__: /var/log/auth.log
+
+    # Pipeline: parse syslog timestamp so Loki indexes by real event time
+    pipeline_stages:
+      - match:
+          selector: '{log_type="auth"}'
+          stages:
+            - regex:
+                expression: '^(?P<timestamp>\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+(?P<syslog_host>\S+)\s+(?P<process>[^\[:]+)'
+            - labels:
+                process:
+            - timestamp:
+                source: timestamp
+                format: "Jan  2 15:04:05"
+
+  # =========================================================================
+  # 2. Docker container logs (JSON-file logging driver)
+  # =========================================================================
+  - job_name: docker-logs
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: docker-logs
+          host: ${HOSTNAME}
+          vps_name: ${VPS_NAME}
+          __path__: /var/lib/docker/containers/**/*-json.log
+
+    pipeline_stages:
+      # Step 1: Parse the Docker JSON envelope
+      - docker: {}
+
+      # Step 2: Use Docker's "time" field as the authoritative timestamp
+      - timestamp:
+          source: time
+          format: RFC3339Nano
+
+      # Step 3: Promote useful Docker fields to Loki labels
+      - labels:
+          stream:
+          container_name:
+
+      # Step 4: Drop empty log lines
+      - match:
+          selector: '{job="docker-logs"}'
+          stages:
+            - regex:
+                expression: '^\s*$'
+            - drop:
+                expression: '^\s*$'

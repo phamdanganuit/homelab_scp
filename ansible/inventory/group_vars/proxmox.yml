@@ -1,0 +1,129 @@
+---
+# =============================================================================
+# group_vars/proxmox.yml - Variables specific to the Proxmox host
+# =============================================================================
+# These variables apply to all hosts in the [proxmox] group.
+# The Proxmox host runs the Monitoring Hub and core infrastructure services
+# inside LXC containers.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Connection (Proxmox is local, no SSH needed)
+# -----------------------------------------------------------------------------
+ansible_connection: local
+
+# -----------------------------------------------------------------------------
+# Monitoring Hub — runs Prometheus, Grafana, Loki, Alertmanager
+# -----------------------------------------------------------------------------
+monitoring_hub_enabled: true
+
+# Service ports
+prometheus_port: 9090
+grafana_port: 3000
+loki_port: 3100
+alertmanager_port: 9093
+
+# Grafana
+grafana_admin_user: admin
+# ⚠️  Override this in ansible-vault or .env — NEVER commit real password!
+grafana_admin_password: "{{ vault_grafana_admin_password | default('changeme') }}"
+grafana_domain: "monitor.ansanuit.me"
+
+# Prometheus
+prometheus_retention_time: "30d"
+prometheus_retention_size: "5GB"
+prometheus_scrape_interval: "15s"
+
+# Loki
+loki_retention_period: "14d"
+loki_max_query_length: "721h"
+
+# Alertmanager
+alertmanager_telegram_enabled: true
+alertmanager_discord_enabled: true
+# ⚠️  Secrets — override via ansible-vault
+alertmanager_telegram_bot_token: "{{ vault_telegram_bot_token | default('YOUR_BOT_TOKEN') }}"
+alertmanager_telegram_chat_id: "{{ vault_telegram_chat_id | default('YOUR_CHAT_ID') }}"
+alertmanager_discord_webhook_url: "{{ vault_discord_webhook_url | default('YOUR_WEBHOOK_URL') }}"
+
+# -----------------------------------------------------------------------------
+# LXC Resource Allocations (8GB RAM total)
+# -----------------------------------------------------------------------------
+# ⚠️  Proxmox host OS itself needs ~1.5GB, leaving ~6.5GB for LXC containers
+lxc_containers:
+  core_services:
+    name: "core-services"
+    vmid: 100
+    ram_mb: 2048
+    swap_mb: 512
+    cores: 2
+    disk_gb: 20
+    description: "Traefik + Authelia + Vaultwarden"
+    services:
+      - traefik
+      - authelia
+      - vaultwarden
+
+  monitoring:
+    name: "monitoring"
+    vmid: 101
+    ram_mb: 2048
+    swap_mb: 512
+    cores: 2
+    disk_gb: 30
+    description: "Prometheus + Grafana + Loki + Alertmanager"
+    services:
+      - prometheus
+      - grafana
+      - loki
+      - alertmanager
+      - node-exporter
+
+  devops:
+    name: "devops"
+    vmid: 102
+    ram_mb: 1536
+    swap_mb: 256
+    cores: 1
+    disk_gb: 25
+    description: "Gitea + Gitea Runner"
+    services:
+      - gitea
+      - gitea-runner
+
+  apps:
+    name: "apps"
+    vmid: 103
+    ram_mb: 1024
+    swap_mb: 256
+    cores: 1
+    disk_gb: 15
+    description: "Wiki.js + Uptime Kuma"
+    services:
+      - wikijs
+      - uptime-kuma
+
+# -----------------------------------------------------------------------------
+# Backup Settings (vzdump)
+# -----------------------------------------------------------------------------
+backup_enabled: true
+backup_schedule: "0 2 * * *"          # Daily at 2:00 AM
+backup_retention_days: 7
+backup_storage: "local"
+backup_compress: "zstd"
+backup_mode: "snapshot"
+
+# -----------------------------------------------------------------------------
+# Traefik (Reverse Proxy)
+# -----------------------------------------------------------------------------
+traefik_dashboard_enabled: true
+traefik_dashboard_domain: "traefik.ansanuit.me"
+traefik_acme_email: "admin@ansanuit.me"
+# ⚠️  Secret — override via ansible-vault
+traefik_cloudflare_api_token: "{{ vault_cloudflare_api_token | default('YOUR_CF_TOKEN') }}"
+
+# -----------------------------------------------------------------------------
+# Authelia (SSO + 2FA)
+# -----------------------------------------------------------------------------
+authelia_domain: "auth.ansanuit.me"
+authelia_default_policy: "two_factor"

@@ -1,0 +1,75 @@
+# =============================================================================
+# /etc/ssh/sshd_config — Hardened SSH Configuration
+# =============================================================================
+# Managed by Ansible — DO NOT EDIT MANUALLY
+# Role: common | Template: sshd_config.j2
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Network & Protocol
+# ---------------------------------------------------------------------------
+Port {{ ssh_port }}
+Protocol 2
+AddressFamily any
+ListenAddress 0.0.0.0
+ListenAddress ::
+
+# ---------------------------------------------------------------------------
+# Authentication
+# ---------------------------------------------------------------------------
+PermitRootLogin {{ ssh_permit_root_login }}
+PubkeyAuthentication {{ ssh_pubkey_authentication }}
+PasswordAuthentication {{ ssh_password_authentication }}
+PermitEmptyPasswords no
+ChallengeResponseAuthentication no
+MaxAuthTries {{ ssh_max_auth_tries }}
+LoginGraceTime {{ ssh_login_grace_time }}
+
+# Disable unused authentication methods
+KerberosAuthentication no
+GSSAPIAuthentication no
+
+# ---------------------------------------------------------------------------
+# Session & Forwarding
+# ---------------------------------------------------------------------------
+X11Forwarding {{ ssh_x11_forwarding }}
+AllowAgentForwarding {{ ssh_allow_agent_forwarding }}
+AllowTcpForwarding {{ ssh_allow_tcp_forwarding }}
+PrintMotd no
+PrintLastLog yes
+TCPKeepAlive yes
+
+# Client keepalive — disconnect idle sessions
+ClientAliveInterval {{ ssh_client_alive_interval }}
+ClientAliveCountMax {{ ssh_client_alive_count_max }}
+
+# ---------------------------------------------------------------------------
+# Security
+# ---------------------------------------------------------------------------
+# Use strong key exchange, ciphers, and MACs
+KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256
+
+# Disable unused features
+UseDNS no
+PermitUserEnvironment no
+DebianBanner no
+
+# ---------------------------------------------------------------------------
+# Restrict user access (nếu được cấu hình)
+# ---------------------------------------------------------------------------
+{% if ssh_allow_users | length > 0 %}
+AllowUsers {{ ssh_allow_users | join(' ') }}
+{% endif %}
+
+# ---------------------------------------------------------------------------
+# Subsystems
+# ---------------------------------------------------------------------------
+Subsystem sftp /usr/lib/openssh/sftp-server
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+SyslogFacility AUTH
+LogLevel VERBOSE

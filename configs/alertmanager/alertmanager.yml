@@ -1,0 +1,148 @@
+# =============================================================================
+# Alertmanager Configuration
+# =============================================================================
+# Routes alerts from Prometheus to Telegram and Discord.
+#
+# Routing logic:
+#   - Critical alerts → repeat every 30 minutes
+#   - Warning alerts  → repeat every 4 hours
+#   - All alerts      → sent to both Telegram AND Discord (default receiver)
+#
+# Secrets are injected via environment variables:
+#   - TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+#   - DISCORD_WEBHOOK_URL
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Global settings
+# -----------------------------------------------------------------------------
+global:
+  # Default "from" info for notifications
+  smtp_from: 'alertmanager@ansanuit.me'
+  # Timeout for HTTP-based receivers (Telegram, Discord)
+  http_config:
+    follow_redirects: true
+
+# -----------------------------------------------------------------------------
+# Notification templates (optional, for custom formatting)
+# -----------------------------------------------------------------------------
+# templates:
+#   - '/etc/alertmanager/templates/*.tmpl'
+
+# -----------------------------------------------------------------------------
+# Route tree - determines which receiver handles each alert
+# -----------------------------------------------------------------------------
+route:
+  # Default receiver — sends to both Telegram and Discord
+  receiver: 'default'
+
+  # Group alerts by alertname + instance to reduce noise
+  # e.g., multiple HighCPU alerts on the same instance → 1 notification
+  group_by: ['alertname', 'instance']
+
+  # Wait 30s after first alert in a group before sending notification
+  # (allows grouping of related alerts that fire close together)
+  group_wait: 30s
+
+  # Wait 5 minutes before sending updates for an existing group
+  group_interval: 5m
+
+  # Default repeat interval (can be overridden in child routes)
+  repeat_interval: 4h
+
+  # Child routes — more specific matching
+  routes:
+    # Critical alerts: notify more frequently (every 30 min)
+    - match:
+        severity: critical
+      receiver: 'default'
+      repeat_interval: 30m
+      continue: false
+
+    # Warning alerts: notify less frequently (every 4 hours)
+    - match:
+        severity: warning
+      receiver: 'default'
+      repeat_interval: 4h
+      continue: false
+
+# =============================================================================
+# Receivers - notification endpoints
+# =============================================================================
+receivers:
+  # ---------------------------------------------------------------------------
+  # Default: sends to BOTH Telegram and Discord
+  # ---------------------------------------------------------------------------
+  - name: 'default'
+    telegram_configs:
+      - bot_token: '{{ .ExternalURL }}'
+        # ⚠️  Alertmanager doesn't natively support env vars in config.
+        # Use one of these approaches:
+        #   1. Replace placeholders below with actual values
+        #   2. Use envsubst at container startup
+        #   3. Mount a secret-injected config
+        chat_id: 0  # Replace with actual chat ID (integer)
+        api_url: 'https://api.telegram.org'
+        send_resolved: true
+        parse_mode: 'HTML'
+        message: |
+          {{ if eq .Status "firing" }}🔥{{ else }}✅{{ end }} <b>{{ .Status | toUpper }}</b>
+          {{ range .Alerts }}
+          {{ if eq .Labels.severity "critical" }}🚨{{ else if eq .Labels.severity "warning" }}⚠️{{ else }}ℹ️{{ end }} <b>{{ .Labels.alertname }}</b>
+          {{ .Annotations.summary }}
+
+          {{ .Annotations.description }}
+          🔗 <a href="{{ .GeneratorURL }}">Xem trên Prometheus</a>
+          {{ end }}
+
+    webhook_configs:
+      # Discord via webhook — send as JSON embed
+      - url: 'http://placeholder-replace-with-discord-webhook'
+        send_resolved: true
+        http_config:
+          follow_redirects: true
+
+  # ---------------------------------------------------------------------------
+  # Telegram only
+  # ---------------------------------------------------------------------------
+  - name: 'telegram'
+    telegram_configs:
+      - bot_token: 'REPLACE_WITH_TELEGRAM_BOT_TOKEN'
+        chat_id: 0  # Replace with actual Telegram chat ID (integer)
+        api_url: 'https://api.telegram.org'
+        send_resolved: true
+        parse_mode: 'HTML'
+        message: |
+          {{ if eq .Status "firing" }}🔥{{ else }}✅{{ end }} <b>{{ .Status | toUpper }}</b>
+          {{ range .Alerts }}
+          {{ if eq .Labels.severity "critical" }}🚨{{ else if eq .Labels.severity "warning" }}⚠️{{ else }}ℹ️{{ end }} <b>{{ .Labels.alertname }}</b>
+          {{ .Annotations.summary }}
+
+          {{ .Annotations.description }}
+          📍 Instance: {{ .Labels.instance }}
+          🔗 <a href="{{ .GeneratorURL }}">Prometheus</a>
+          {{ end }}
+
+  # ---------------------------------------------------------------------------
+  # Discord only (via webhook)
+  # ---------------------------------------------------------------------------
+  - name: 'discord'
+    webhook_configs:
+      - url: 'REPLACE_WITH_DISCORD_WEBHOOK_URL'
+        send_resolved: true
+        http_config:
+          follow_redirects: true
+
+# =============================================================================
+# Inhibition Rules
+# =============================================================================
+# Prevent duplicate notifications when both critical and warning fire
+# for the same alert on the same instance.
+inhibit_rules:
+  # If a critical alert is firing, suppress the matching warning alert
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    # Only inhibit if alertname AND instance are the same
+    equal: ['alertname', 'instance']

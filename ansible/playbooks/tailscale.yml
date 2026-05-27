@@ -1,0 +1,16 @@
+---
+# =============================================================================
+# Playbook: tailscale.yml
+# =============================================================================
+# Purpose: Installs and configures Tailscale VPN on all hosts
+# Usage:   ansible-playbook -i inventory/hosts.yml playbooks/tailscale.yml -e "tailscale_auth_key=tskey-auth-..."
+# =============================================================================
+
+- name: Setup Tailscale VPN
+  hosts: all
+  become: yes
+  vars:
+    # Ensure deploy_user is set (defaults to deploy)
+    deploy_user: deploy
+  roles:
+    - tailscale

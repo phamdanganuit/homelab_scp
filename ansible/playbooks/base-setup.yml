@@ -1,0 +1,102 @@
+---
+- name: Base Setup for VPS Nodes
+  hosts: vps_nodes
+  become: yes
+
+  vars:
+    deploy_user: deploy
+    # Note: In a real scenario, hash the password or use SSH keys instead of a plain/default password
+    deploy_password_hash: "{{ lookup('env', 'DEPLOY_PASSWORD_HASH') | default('!', true) }}"
+
+  tasks:
+    - name: Update apt cache and upgrade packages
+      apt:
+        update_cache: yes
+        upgrade: dist
+        cache_valid_time: 3600
+
+    - name: Install essential packages
+      apt:
+        name:
+          - curl
+          - git
+          - ufw
+          - fail2ban
+          - unattended-upgrades
+          - sudo
+        state: present
+
+    - name: Ensure 'deploy' user exists with sudo privileges
+      user:
+        name: "{{ deploy_user }}"
+        state: present
+        shell: /bin/bash
+        groups: sudo
+        append: yes
+        password: "{{ deploy_password_hash }}"
+
+    - name: Allow 'deploy' user to have passwordless sudo (Optional, uncomment if needed)
+      lineinfile:
+        path: /etc/sudoers.d/deploy
+        line: '{{ deploy_user }} ALL=(ALL) NOPASSWD: ALL'
+        create: yes
+        validate: 'visudo -cf %s'
+
+    - name: Configure UFW - default deny incoming
+      ufw:
+        default: deny
+        direction: incoming
+
+    - name: Configure UFW - default allow outgoing
+      ufw:
+        default: allow
+        direction: outgoing
+
+    - name: Allow SSH (Port 22)
+      ufw:
+        rule: allow
+        port: '22'
+        proto: tcp
+
+    - name: Allow HTTP (Port 80)
+      ufw:
+        rule: allow
+        port: '80'
+        proto: tcp
+
+    - name: Allow HTTPS (Port 443)
+      ufw:
+        rule: allow
+        port: '443'
+        proto: tcp
+
+    - name: Allow Tailscale IPs for metrics port 9100
+      ufw:
+        rule: allow
+        src: 100.64.0.0/10
+        port: '9100'
+        proto: tcp
+
+    - name: Allow Tailscale IPs for cadvisor port 8080
+      ufw:
+        rule: allow
+        src: 100.64.0.0/10
+        port: '8080'
+        proto: tcp
+
+    - name: Enable UFW
+      ufw:
+        state: enabled
+
+    - name: Harden SSH - Disable root login password or entirely
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^#?PermitRootLogin'
+        line: 'PermitRootLogin prohibit-password'
+      notify: Restart SSH
+
+  handlers:
+    - name: Restart SSH
+      service:
+        name: sshd
+        state: restarted

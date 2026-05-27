@@ -1,0 +1,94 @@
+---
+# =============================================================================
+# group_vars/all.yml - Variables common to ALL hosts in the inventory
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# SSH & Connection
+# -----------------------------------------------------------------------------
+ansible_user: deploy
+ansible_ssh_private_key_file: ~/.ssh/homelab
+
+# -----------------------------------------------------------------------------
+# Domain & Networking
+# -----------------------------------------------------------------------------
+domain: ansanuit.me
+
+# Tailscale CGNAT subnet (RFC 6598 range used by Tailscale)
+tailscale_subnet: "100.64.0.0/10"
+
+# Cloudflare DNS management flag (used in some roles)
+cloudflare_managed_dns: true
+
+# -----------------------------------------------------------------------------
+# Timezone & NTP
+# -----------------------------------------------------------------------------
+timezone: Asia/Ho_Chi_Minh
+
+ntp_servers:
+  - 0.pool.ntp.org
+  - 1.pool.ntp.org
+  - 2.pool.ntp.org
+  - 3.pool.ntp.org
+  # Regional NTP servers for lower latency in Vietnam
+  - 0.asia.pool.ntp.org
+  - 1.asia.pool.ntp.org
+
+# -----------------------------------------------------------------------------
+# Common packages installed on every host
+# -----------------------------------------------------------------------------
+common_packages:
+  - htop
+  - curl
+  - wget
+  - git
+  - unzip
+  - jq
+  - vim
+  - fail2ban
+  - ufw
+  - sudo
+  - ca-certificates
+  - gnupg
+  - lsb-release
+  - apt-transport-https
+  - software-properties-common
+  - unattended-upgrades
+  - net-tools
+  - dnsutils
+  - rsync
+  - tmux
+  - ncdu
+  - iotop
+
+# -----------------------------------------------------------------------------
+# Unattended Upgrades (auto security patching)
+# -----------------------------------------------------------------------------
+unattended_upgrades_enabled: true
+unattended_upgrades_mail: "admin@{{ domain }}"
+unattended_upgrades_reboot: false
+
+# -----------------------------------------------------------------------------
+# SSH Hardening
+# -----------------------------------------------------------------------------
+ssh_port: 22
+ssh_permit_root_login: "no"
+ssh_password_authentication: "no"
+ssh_pubkey_authentication: "yes"
+ssh_max_auth_tries: 3
+ssh_client_alive_interval: 300
+ssh_client_alive_count_max: 2
+ssh_login_grace_time: 60
+
+# -----------------------------------------------------------------------------
+# Monitoring Hub (on vps-core via Tailscale)
+# -----------------------------------------------------------------------------
+monitoring_hub_tailscale_ip: "100.64.0.1"
+monitoring_prometheus_port: 9090
+monitoring_grafana_port: 3000
+monitoring_loki_port: 3100
+
+# -----------------------------------------------------------------------------
+# Logging
+# -----------------------------------------------------------------------------
+log_retention_days: 14
